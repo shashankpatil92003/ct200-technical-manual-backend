@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database.database import SessionLocal
 from app.models.db_models import Node, Document
-from app.llm.gemini import generate_test_cases
+from app.llm.laguna import generate_test_cases
 
 router = APIRouter()
 
