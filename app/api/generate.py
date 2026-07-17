@@ -1,48 +1,59 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.database import SessionLocal
-from app.models.db_models import Node, Document
+from app.models.db_models import Selection, Node, TestCase
 from app.llm.laguna import generate_test_cases
 
 router = APIRouter()
 
 
-@router.post("/generate/{version}/{section}")
-def generate(version: int, section: str):
+@router.post("/generate/{selection_name}")
+def generate(selection_name: str):
 
     db: Session = SessionLocal()
 
-    document = (
-        db.query(Document)
-        .filter(Document.version == version)
-        .first()
-    )
+    try:
 
-    if not document:
-        return {"error": "Document version not found"}
-
-    node = (
-        db.query(Node)
-        .filter(
-            Node.document_id == document.id,
-            Node.section_number == section
+        selections = (
+            db.query(Selection)
+            .filter(Selection.selection_name == selection_name)
+            .all()
         )
-        .first()
-    )
 
-    if not node:
-        return {"error": "Section not found"}
+        if not selections:
+            raise HTTPException(404, "Selection not found")
 
-    tests = generate_test_cases(node.body)
+        context = ""
 
-    from app.services.testcase_service import TestCaseService
+        for selection in selections:
 
-    TestCaseService().save(
-        version=version,
-        section=section,
-        title=node.title,
-        generated=tests
-    )
+            node = (
+                db.query(Node)
+                .filter(Node.id == selection.node_id)
+                .first()
+            )
 
-    return tests
+            if node:
+
+                context += f"\n\n## {node.title}\n"
+                context += node.body
+
+        tests = generate_test_cases(context)
+
+        testcase = TestCase(
+            version=selections[0].version,
+            section_number="MULTIPLE",
+            title=selection_name,
+            generated_json=str(tests),
+            created_at="",
+            stale=0,
+        )
+
+        db.add(testcase)
+        db.commit()
+
+        return tests
+
+    finally:
+        db.close()

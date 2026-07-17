@@ -1,5 +1,10 @@
 from pydantic import BaseModel
+from pydantic import BaseModel
 
+class SelectionRequest(BaseModel):
+    selection_name: str
+    version: int
+    sections: list[str]
 
 class NodeSchema(BaseModel):
 

@@ -1,47 +1,85 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.database import SessionLocal
 from app.models.db_models import Selection, Document, Node
+from app.models.schemas import SelectionRequest
 
 router = APIRouter()
 
-@router.post("/selection/{version}/{section}")
-def create_selection(version: int, section: str):
+
+@router.post("/selection")
+def create_selection(request: SelectionRequest):
 
     db: Session = SessionLocal()
 
-    document = (
-        db.query(Document)
-        .filter(Document.version == version)
-        .first()
-    )
+    try:
 
-    node = (
-        db.query(Node)
-        .filter(
-            Node.document_id == document.id,
-            Node.section_number == section
+        document = (
+            db.query(Document)
+            .filter(Document.version == request.version)
+            .first()
         )
-        .first()
-    )
 
-    selection = Selection(
-        version=version,
-        section_number=section,
-        title=node.title,
-    )
+        if not document:
+            raise HTTPException(404, "Document version not found")
 
-    db.add(selection)
-    db.commit()
+        stored = []
 
-    return {
-        "message": "Selection Stored"
-    }
+        for section in request.sections:
 
-@router.get("/selection")
-def get_selection():
+            node = (
+                db.query(Node)
+                .filter(
+                    Node.document_id == document.id,
+                    Node.section_number == section
+                )
+                .first()
+            )
+
+            if not node:
+                continue
+
+            selection = Selection(
+                selection_name=request.selection_name,
+                version=request.version,
+                node_id=node.id,
+                section_number=node.section_number,
+                title=node.title,
+            )
+
+            db.add(selection)
+
+            stored.append(section)
+
+        db.commit()
+
+        return {
+            "selection_name": request.selection_name,
+            "stored_sections": stored
+        }
+
+    finally:
+        db.close()
+
+
+@router.get("/selection/{selection_name}")
+def get_selection(selection_name: str):
 
     db = SessionLocal()
 
-    return db.query(Selection).all()
+    try:
+
+        rows = (
+            db.query(Selection)
+            .filter(Selection.selection_name == selection_name)
+            .all()
+        )
+
+        if not rows:
+            raise HTTPException(404, "Selection not found")
+
+        return rows
+
+    finally:
+        db.close()

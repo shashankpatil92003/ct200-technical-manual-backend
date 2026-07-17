@@ -1,300 +1,457 @@
-# Approach Document
+# Tri9T AI Engineering Technical Assignment
 
-## Overview
-
-This project implements a backend system that parses technical PDF manuals, reconstructs their hierarchical structure, stores multiple document versions, detects changes across versions, and generates AI-assisted software test cases from selected sections.
-
-The implementation follows a modular architecture where each component is responsible for a single task, making the system easy to maintain and extend.
+**Author:** Shashank Patil
 
 ---
 
-# Architecture
+# 1. Problem Overview
+
+The objective of this assignment was to build a backend system capable of parsing a technical PDF manual, reconstructing its hierarchy, supporting document versioning, generating AI-assisted QA test cases, and maintaining traceability as the document evolves.
+
+Rather than treating the manual as plain text, the goal was to preserve the logical structure of the document so that every generated test case could always be traced back to the exact section from which it originated.
+
+The implementation was designed around four major components:
+
+- Document Parsing
+- Version Management
+- AI-based Test Generation
+- Traceability & Staleness Detection
+
+---
+
+# 2. Overall Architecture
 
 ```
-                 PDF Manual
-                      │
-                      ▼
-             PDF Text Extraction
-                      │
-                      ▼
-            Block Classification
-                      │
-                      ▼
-          Hierarchy Reconstruction
-                      │
-                      ▼
-              SQLite Database
-                      │
-        ┌─────────────┴─────────────┐
-        ▼                           ▼
-   Diff Engine                Browse APIs
-        │                           │
-        └─────────────┬─────────────┘
-                      ▼
-              Section Selection
-                      │
-                      ▼
-             OpenRouter LLM
-                      │
-                      ▼
-          Generated Test Cases
-                      │
-                      ▼
-           Staleness Detection
+                    CT200 PDF
+                        │
+                        ▼
+               PyMuPDF Extraction
+                        │
+                        ▼
+              Block Classification
+                        │
+                        ▼
+             Hierarchy Reconstruction
+                        │
+                        ▼
+                  SQLite Database
+                        │
+        ┌───────────────┴───────────────┐
+        ▼                               ▼
+ Version Comparison              Search/Browse
+        │                               │
+        ▼                               ▼
+ Named Selections                Retrieval APIs
+        │
+        ▼
+ OpenRouter (Poolside Laguna)
+        │
+        ▼
+ Generated Test Cases
+        │
+        ▼
+ Staleness Detection
 ```
 
 ---
 
-# Design Decisions
+# 3. PDF Parsing Approach
 
-## 1. PDF Parsing
+The supplied CT-200 manuals are digitally generated PDFs containing embedded text.
 
-PyMuPDF was chosen because it provides reliable access to:
+Instead of applying OCR, I used **PyMuPDF** because it preserves important formatting information such as:
 
-- Text
 - Font size
-- Font name
-- Position (bounding boxes)
+- Font family
+- Text position
+- Page number
 
-These attributes allow the parser to distinguish between document titles, headings, and body paragraphs.
+This metadata was used to reconstruct the document hierarchy more accurately than OCR would allow.
+
+Each extracted block contains:
+
+- text
+- page number
+- font
+- font size
+- bounding box
 
 ---
 
-## 2. Block Classification
+# 4. Block Classification Strategy
 
-Every extracted text block is classified into one of the following categories:
+Each extracted text block is classified into one of four categories.
 
-- TITLE
-- HEADING
-- PARAGRAPH
+- Document Title
+- Heading
+- Paragraph
+- Table (stored as text)
 
 Classification uses:
 
-- Font size
-- Page number
-- Heading numbering pattern (e.g. `2.1`, `3.2.1`)
-
----
-
-## 3. Hierarchy Reconstruction
-
-A stack-based algorithm reconstructs the document hierarchy.
-
-Example:
-
-```
-2
- ├──2.1
- │     ├──2.1.1
- │     └──2.1.2
- └──2.2
-```
-
-The stack ensures that child sections are always attached to the correct parent based on heading level.
-
-Time Complexity:
-
-```
-O(n)
-```
-
-where **n** is the number of parsed blocks.
-
----
-
-# Database Design
-
-The project uses SQLite with SQLAlchemy ORM.
-
-### Documents
-
-Stores metadata for every document version.
-
-Fields include:
-
-- id
-- version
-- filename
-- name
-
----
-
-### Nodes
-
-Stores every document section.
-
-Fields include:
-
-- section number
-- title
-- body
-- parent
-- page
-- content hash
-
----
-
-### Selections
-
-Stores user-selected sections for test generation.
-
----
-
-### TestCases
-
-Stores generated AI test cases together with:
-
-- version
-- section
-- creation timestamp
-- stale flag
-
----
-
-# Versioning Strategy
-
-Every manual is stored independently.
-
-Each section is identified using:
-
-```
-Section Number
-```
+- font size
+- heading numbering pattern
+- document position
 
 Examples:
 
 ```
-2
-2.1
-2.1.1.1
-5.3
+CardioTrack CT-200 ...
 ```
 
-This makes it possible to compare corresponding sections across different document versions.
+↓
+
+Title
+
+```
+2.1 General Specifications
+```
+
+↓
+
+Heading
+
+```
+The device stores...
+```
+
+↓
+
+Paragraph
 
 ---
 
-# Diff Algorithm
+# 5. Hierarchy Reconstruction
 
-The diff engine compares two document versions.
+After classification, the document tree is reconstructed.
 
-Comparison is performed using:
+A stack-based algorithm is used.
+
+Example
 
 ```
-section_number
+1
+ ├──1.1
+ ├──1.2
+2
+ ├──2.1
+ │   └──2.1.1.1
+ └──2.2
 ```
 
-For matching sections, SHA-256 hashes of the combined title and body are compared.
+Each node stores
 
-Possible outcomes:
+- section number
+- title
+- body
+- page
+- parent
+- children
+- content hash
+
+---
+
+# 6. Content Hashing
+
+Every node stores a SHA-256 hash generated from
+
+```
+title + body
+```
+
+The hash is later used to determine whether a section has changed across document versions.
+
+---
+
+# 7. Database Design
+
+SQLite was selected because the assignment is a lightweight backend prototype.
+
+The database stores
+
+## Documents
+
+- id
+- name
+- version
+- filename
+
+## Nodes
+
+- UUID
+- section number
+- title
+- body
+- hierarchy
+- page
+- parent
+- content hash
+
+## Selections
+
+- selection name
+- version
+- node reference
+
+## Test Cases
+
+- generated JSON
+- source version
+- source section
+- stale flag
+
+---
+
+# 8. Version Matching Strategy
+
+Version comparison is based on **section numbers**.
+
+Example
+
+Version 1
+
+```
+2.1
+```
+
+↓
+
+Version 2
+
+```
+2.1
+```
+
+The corresponding content hashes are compared.
+
+Possible outcomes
 
 - ADDED
-- REMOVED
 - MODIFIED
+- REMOVED
 - UNCHANGED
 
-Time Complexity:
+Section numbers were selected because they remain stable across document revisions.
+
+Although each node receives a UUID during ingestion, UUIDs are regenerated whenever a document is re-parsed and therefore cannot reliably represent the same logical section across versions.
+
+---
+
+# 9. Browse APIs
+
+The backend exposes APIs for
+
+- document versions
+- hierarchy browsing
+- node retrieval
+- searching
+- version comparison
+
+Searching is implemented using SQL LIKE queries across
+
+- headings
+- body text
+
+---
+
+# 10. Named Selections
+
+Users can create named selections containing multiple document sections.
+
+Example
 
 ```
-O(n)
+Safety Tests
+
+4.1
+4.2
+4.3
 ```
 
-using dictionary lookups.
+Selections are version-pinned, ensuring they always reference the original document version used during creation.
 
 ---
 
-# AI Test Case Generation
+# 11. LLM Test Generation
 
-Users first select relevant sections.
+OpenRouter was used as the LLM provider.
 
-The selected content is passed to an LLM through the OpenRouter API.
+Model
 
-The model generates structured JSON containing:
+```
+poolside/laguna-xs-2.1:free
+```
 
-- Test title
-- Test steps
-- Expected result
+The selected document sections are combined into a single prompt.
 
-Generated test cases are stored in SQLite.
+The prompt instructs the model to generate
 
----
+- title
+- execution steps
+- expected result
 
-# Staleness Detection
-
-Whenever a newer document version is available:
-
-1. Run the Diff Engine.
-2. Identify modified or added sections.
-3. Compare them against stored test cases.
-4. Mark affected test cases as **stale**.
-
-This allows QA engineers to identify outdated tests quickly.
+The response is required to be valid JSON.
 
 ---
 
-# API Design
+# 12. Structured Output Validation
 
-The project exposes REST APIs using FastAPI.
+LLMs occasionally return malformed responses.
 
-Main endpoints include:
+The implementation attempts to parse the response using
 
-- Browse documents
-- Browse sections
-- Retrieve section content
-- Compare document versions
-- Select sections
-- Generate AI test cases
-- Update staleness status
+```
+json.loads()
+```
 
-Swagger documentation is automatically available through FastAPI.
+If parsing fails, the API returns an error instead of storing invalid data.
+
+This prevents corrupted test cases from entering the database.
 
 ---
 
-# Error Handling
+# 13. Retrieval
 
-The system validates:
+Generated test cases can be retrieved
 
-- Missing document versions
-- Invalid section numbers
-- Missing selections
-- LLM failures
-- Database lookup failures
+- by version
+- by section
+- by selection
 
-Appropriate HTTP responses are returned instead of server crashes.
+Previously generated outputs remain available even after newer document versions are ingested.
 
 ---
 
-# Assumptions
+# 14. Staleness Detection
 
-- Manuals follow numbered heading conventions.
-- Section numbers are unique within a document.
-- PDFs are digitally generated (not scanned).
-- Users ingest documents before requesting comparisons.
+Every generated test case remains associated with
+
+- document version
+- source section
+
+Whenever Version 2 is ingested, the corresponding section hashes are compared.
+
+If the content hash changes
+
+```
+stale = 1
+```
+
+Otherwise
+
+```
+stale = 0
+```
+
+This allows users to immediately identify outdated test cases.
 
 ---
 
-# Limitations
+# 15. Unit Testing
 
-- OCR is not implemented for scanned PDFs.
-- Tables are treated as plain text.
-- Diff matching is based on section numbers rather than semantic similarity.
-- AI-generated test cases depend on the quality and availability of the selected LLM.
+Pytest was used.
+
+Tests cover
+
+- hierarchy reconstruction
+- parser behaviour
+- duplicate headings
+- parent-child relationships
+- body attachment
+- version comparison
 
 ---
 
-# Future Enhancements
+# 16. OCR Decision
 
-- OCR support using Tesseract
-- Semantic section matching using embeddings
-- Vector database integration
-- Authentication and user management
+Although the assignment mentions OCR, the supplied CT-200 manuals are digitally generated PDFs with embedded text.
+
+Applying OCR would introduce recognition errors while discarding useful formatting metadata.
+
+Therefore, PyMuPDF was selected for direct text extraction.
+
+If future documents are scanned PDFs, an OCR stage (e.g., Tesseract or PaddleOCR) can be inserted before parsing.
+
+---
+
+# 17. Why SQLite Instead of MongoDB?
+
+The assignment suggests using MongoDB or a justified JSON store for generated outputs.
+
+For this implementation, generated test cases are stored as JSON strings inside SQLite.
+
+Advantages
+
+- Simple deployment
+- Single database
+- ACID transactions
+- No additional infrastructure
+
+For larger deployments, MongoDB would provide better scalability for storing large volumes of generated JSON.
+
+---
+
+# 18. Limitations
+
+Current limitations include
+
+- OCR is not implemented.
+- Tables are extracted as plain text.
+- Figures and captions are not reconstructed separately.
+- Version matching assumes section numbers remain stable.
+- Semantic document matching is not implemented.
+
+---
+
+# 19. Future Improvements
+
+Future work would include
+
+- OCR support
+- Table reconstruction
+- Figure extraction
+- Semantic version matching
+- Embedding-based section comparison
+- MongoDB integration
 - Docker deployment
 - CI/CD pipeline
-- Automatic document ingestion
-- Export generated test cases to Excel or CSV
+
+---
+
+# 20. Decision Log
+
+## Q1. What is the most likely source of silent errors?
+
+The version matching strategy is the most likely source of silent errors.
+
+The implementation assumes that section numbers remain stable across document versions.
+
+If sections are renumbered or reorganized without preserving numbering, the system may incorrectly classify them as removed and added instead of modified.
+
+---
+
+## Q2. Where did you choose simplicity over correctness?
+
+I chose direct PDF extraction using PyMuPDF instead of implementing OCR because the supplied manuals contain embedded text.
+
+I also used section numbers as stable identifiers instead of semantic matching.
+
+These choices significantly simplified implementation while remaining appropriate for the supplied documents.
+
+---
+
+## Q3. Name one input that is not handled.
+
+The parser does not reconstruct complex tables, multi-column layouts, or figure-caption relationships.
+
+Such content is currently extracted as plain text.
+
+A production-ready parser would require dedicated layout analysis and table extraction algorithms.
 
 ---
 
 # Conclusion
 
-The system successfully parses technical manuals, reconstructs their hierarchy, stores multiple document versions, detects structural changes, generates AI-assisted QA test cases, and identifies stale tests when documentation changes. The modular architecture makes the solution extensible for future enhancements.
+The implemented system successfully supports end-to-end document ingestion, hierarchy reconstruction, version management, AI-assisted QA test generation, retrieval, and staleness detection.
+
+The architecture emphasizes traceability and maintainability while remaining lightweight and modular. Although some simplifications were intentionally made for the scope of the assignment, the overall design can be extended to production-scale document processing systems.

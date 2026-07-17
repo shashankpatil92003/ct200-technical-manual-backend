@@ -41,7 +41,11 @@ class Selection(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    version = Column(Integer)
+    selection_name = Column(String, nullable=False)
+
+    version = Column(Integer, nullable=False)
+
+    node_id = Column(String, ForeignKey("nodes.id"))
 
     section_number = Column(String)
 
