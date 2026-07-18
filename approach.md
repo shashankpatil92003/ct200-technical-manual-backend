@@ -1,7 +1,5 @@
 # Tri9T AI Engineering Technical Assignment
 
-**Author:** Shashank Patil
-
 ---
 
 # 1. Problem Overview
@@ -362,36 +360,7 @@ Tests cover
 
 ---
 
-# 16. OCR Decision
-
-Although the assignment mentions OCR, the supplied CT-200 manuals are digitally generated PDFs with embedded text.
-
-Applying OCR would introduce recognition errors while discarding useful formatting metadata.
-
-Therefore, PyMuPDF was selected for direct text extraction.
-
-If future documents are scanned PDFs, an OCR stage (e.g., Tesseract or PaddleOCR) can be inserted before parsing.
-
----
-
-# 17. Why SQLite Instead of MongoDB?
-
-The assignment suggests using MongoDB or a justified JSON store for generated outputs.
-
-For this implementation, generated test cases are stored as JSON strings inside SQLite.
-
-Advantages
-
-- Simple deployment
-- Single database
-- ACID transactions
-- No additional infrastructure
-
-For larger deployments, MongoDB would provide better scalability for storing large volumes of generated JSON.
-
----
-
-# 18. Limitations
+# 16. Limitations
 
 Current limitations include
 
@@ -403,7 +372,7 @@ Current limitations include
 
 ---
 
-# 19. Future Improvements
+# 17. Future Improvements
 
 Future work would include
 
@@ -415,38 +384,6 @@ Future work would include
 - MongoDB integration
 - Docker deployment
 - CI/CD pipeline
-
----
-
-# 20. Decision Log
-
-## Q1. What is the most likely source of silent errors?
-
-The version matching strategy is the most likely source of silent errors.
-
-The implementation assumes that section numbers remain stable across document versions.
-
-If sections are renumbered or reorganized without preserving numbering, the system may incorrectly classify them as removed and added instead of modified.
-
----
-
-## Q2. Where did you choose simplicity over correctness?
-
-I chose direct PDF extraction using PyMuPDF instead of implementing OCR because the supplied manuals contain embedded text.
-
-I also used section numbers as stable identifiers instead of semantic matching.
-
-These choices significantly simplified implementation while remaining appropriate for the supplied documents.
-
----
-
-## Q3. Name one input that is not handled.
-
-The parser does not reconstruct complex tables, multi-column layouts, or figure-caption relationships.
-
-Such content is currently extracted as plain text.
-
-A production-ready parser would require dedicated layout analysis and table extraction algorithms.
 
 ---
 
